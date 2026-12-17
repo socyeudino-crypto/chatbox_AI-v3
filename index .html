@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trợ lý Xanh v3 — Chatbox & AI Phân Loại Rác</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: #eef6f0;
+      color: #14261c;
+      font-size: 16px;
+    }
+    .app {
+      max-width: 780px;
+      margin: 0 auto;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      box-shadow: 0 0 24px rgba(0,0,0,0.06);
+    }
+    .header {
+      background: #15803d;
+      color: #fff;
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+    }
+    .header p {
+      margin: 4px 0 0;
+      font-size: 0.9rem;
+      opacity: 0.92;
+    }
+    .btn {
+      background: #16a34a;
+      color: #fff;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: #15803d; }
+    .btn-light {
+      background: #ffffff;
+      color: #15803d;
+    }
+    .btn-light:hover { background: #dcfce7; }
+    .cam-panel {
+      display: none;
+      padding: 16px 20px;
+      background: #f7fcf8;
+      border-bottom: 1px solid #dcfce7;
+    }
+    .cam-panel.active { display: block; }
+    .cam-grid {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    #webcam-box {
+      width: 220px;
+      height: 220px;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #111827;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #d1d5db;
+      font-size: 0.9rem;
+    }
+    #webcam-box canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .cam-status {
+      flex: 1;
+      min-width: 220px;
+    }
+    .badge-ok {
+      display: inline-block;
+      background: #dcfce7;
+      color: #166534;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 1rem;
+    }
+    .badge-unknown {
+      display: inline-block;
+      background: #f1f5f9;
+      color: #475569;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 1rem;
+    }
+    .chat-area {
+      flex: 1;
+      padding: 18px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: #f9fbf9;
+    }
+    .msg {
+      max-width: 82%;
+      padding: 12px 15px;
+      border-radius: 14px;
+      line-height: 1.5;
+      font-size: 0.98rem;
+    }
+    .bot {
+      align-self: flex-start;
+      background: #e8f5ec;
+      color: #132a1c;
+      border-bottom-left-radius: 4px;
+    }
+    .user {
+      align-self: flex-end;
+      background: #15803d;
+      color: #ffffff;
+      border-bottom-right-radius: 4px;
+    }
+    .chips {
+      padding: 10px 20px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: #ffffff;
+      border-top: 1px solid #e5e7eb;
+    }
+    .chip {
+      background: #f0fdf4;
+      color: #15803d;
+      border: 1px solid #bbf7d0;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    .chip:hover { background: #dcfce7; }
+    .input-bar {
+      padding: 12px 20px 18px;
+      display: flex;
+      gap: 10px;
+      background: #ffffff;
+    }
+    .input-bar input {
+      flex: 1;
+      padding: 12px 14px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 1rem;
+      outline: none;
+    }
+    .input-bar input:focus { border-color: #16a34a; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div>
+        <h1>Trợ lý Xanh v3</h1>
+        <p>Chatbox hỏi - đáp &amp; Camera nhận diện rác AI</p>
+      </div>
+      <button class="btn btn-light" onclick="toggleCamera()">Bật / Tắt Camera</button>
+    </div>
+
+    <div class="cam-panel" id="cam-panel">
+      <div class="cam-grid">
+        <div id="webcam-box">Nhấn Bật Camera để quét</div>
+        <div class="cam-status">
+          <div id="detect-badge" class="badge-unknown">Ngoài phạm vi</div>
+          <p id="detect-desc" style="margin: 10px 0;">Đưa vật thể vào trước camera hoặc hỏi trực tiếp trong khung chat bên dưới.</p>
+          <button class="btn" id="ask-item-btn" style="display:none;" onclick="askCurrentItem()">Hỏi cách xử lý món này</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="chat-area" id="chat-area">
+      <div class="msg bot">
+        Chào cậu! Đây là giao diện <b>Trợ lý Xanh v3</b> dạng chatbox.<br>
+        Cậu có thể gõ câu hỏi về phân loại rác, bấm nút gợi ý nhanh, hoặc mở <b>Camera</b> ở góc trên để quét rác (có hỗ trợ <b>Rác điện tử</b> và báo <b>Ngoài phạm vi</b> khi gặp tay/chân/nền trống/ảnh mờ).
+      </div>
+    </div>
+
+    <div class="chips">
+      <button class="chip" onclick="quickAsk('Rác điện tử xử lý thế nào?')">Rác điện tử xử lý thế nào?</button>
+      <button class="chip" onclick="quickAsk('Vỏ hộp sữa thuộc nhóm rác nào?')">Vỏ hộp sữa thuộc nhóm rác nào?</button>
+      <button class="chip" onclick="quickAsk('Pin cũ bỏ ở đâu?')">Pin cũ bỏ ở đâu?</button>
+    </div>
+
+    <div class="input-bar">
+      <input id="msg-input" type="text" placeholder="Nhập câu hỏi tại đây..." onkeydown="if(event.key==='Enter') sendMsg()" />
+      <button class="btn" onclick="sendMsg()">Gửi</button>
+    </div>
+  </div>
+
+  <script>
+    const MODEL_URL = "https://teachablemachine.withgoogle.com/models/G8flRJpEC/";
+    const THRESHOLD = 0.75;
+    let model, webcam, isCamRunning = false, latestLabel = "";
+
+    async function toggleCamera() {
+      const panel = document.getElementById("cam-panel");
+      panel.classList.toggle("active");
+
+      // Đóng bảng camera: dừng luồng camera thật sự.
+      if (!panel.classList.contains("active")) {
+        isCamRunning = false;
+        latestLabel = "";
+        if (webcam) {
+          webcam.stop();
+          webcam = null;
+        }
+        document.getElementById("webcam-box").textContent = "Nhấn Bật Camera để quét";
+        document.getElementById("detect-badge").textContent = "Ngoài phạm vi";
+        document.getElementById("detect-badge").className = "badge-unknown";
+        document.getElementById("detect-desc").textContent = "Đưa vật thể vào trước camera hoặc hỏi trực tiếp trong khung chat bên dưới.";
+        document.getElementById("ask-item-btn").style.display = "none";
+        return;
+      }
+
+      try {
+        if (!model) {
+          document.getElementById("webcam-box").textContent = "Đang tải mô hình...";
+          model = await tmImage.load(MODEL_URL + "model.json", MODEL_URL + "metadata.json");
+        }
+
+        if (!isCamRunning) {
+          webcam = new tmImage.Webcam(220, 220, false);
+          await webcam.setup({ facingMode: "environment" });
+          await webcam.play();
+
+          // Người dùng có thể đóng bảng trong lúc camera đang khởi động.
+          if (!document.getElementById("cam-panel").classList.contains("active")) {
+            webcam.stop();
+            webcam = null;
+            return;
+          }
+
+          const box = document.getElementById("webcam-box");
+          box.innerHTML = "";
+          box.appendChild(webcam.canvas);
+          isCamRunning = true;
+          requestAnimationFrame(loop);
+        }
+      } catch (error) {
+        isCamRunning = false;
+        if (webcam) {
+          webcam.stop();
+          webcam = null;
+        }
+        document.getElementById("webcam-box").textContent =
+          "Không thể bật camera. Hãy kiểm tra quyền truy cập camera và kết nối HTTPS.";
+        console.error("Camera/model error:", error);
+      }
+    }
+
+    async function loop() {
+      if (!isCamRunning) return;
+      webcam.update();
+      const preds = await model.predict(webcam.canvas);
+      // Camera có thể đã bị tắt trong lúc mô hình đang dự đoán.
+      if (!isCamRunning || !webcam) return;
+      let top = preds[0];
+      for (const p of preds) if (p.probability > top.probability) top = p;
+
+      const label = top.className.trim();
+      const pct = Math.round(top.probability * 100);
+      const badge = document.getElementById("detect-badge");
+      const desc = document.getElementById("detect-desc");
+      const btn = document.getElementById("ask-item-btn");
+
+      if (label.toLowerCase() === "ngoài phạm vi" || top.probability < THRESHOLD) {
+        latestLabel = "";
+        badge.className = "badge-unknown";
+        badge.innerText = "Ngoài phạm vi";
+        desc.innerText = "Chưa nhận diện rõ vật phẩm rác. Hãy đưa rác lại gần camera.";
+        btn.style.display = "none";
+      } else {
+        latestLabel = label;
+        badge.className = "badge-ok";
+        badge.innerText = `${label} (${pct}%)`;
+        desc.innerText = `Đã nhận diện nhóm: ${label}.`;
+        btn.style.display = "inline-block";
+      }
+      requestAnimationFrame(loop);
+    }
+
+    const KB = [
+      {
+        keys: ["rác điện tử", "điện tử", "dây sạc", "tai nghe", "bo mạch", "linh kiện"],
+        reply: "<b>Rác điện tử</b> (pin cũ, sạc hỏng, tai nghe, thiết bị điện tử nhỏ...) không bỏ chung với rác sinh hoạt thường. Hãy giữ nguyên vẹn, tránh va đập/đốt và mang tới điểm thu gom rác điện tử an toàn."
+      },
+      {
+        keys: ["pin", "pin cũ", "sạc dự phòng"],
+        reply: "<b>Pin cũ</b> thuộc nhóm rác điện tử/nguy hại. Nên dán kín cực pin trước khi bỏ vào điểm thu gom pin để tránh chập cháy."
+      },
+      {
+        keys: ["hộp sữa", "vỏ hộp sữa"],
+        reply: "<b>Vỏ hộp sữa</b> được xếp vào <b>rác khó phân hủy</b> vì ép nhiều lớp (giấy, nhựa, nhôm). Trước khi bỏ, hãy dốc ráo/tráng nhẹ và gấp dẹt cho gọn."
+      },
+      {
+        keys: ["ngoài phạm vi", "không rõ", "tay", "chân"],
+        reply: "Khi camera gặp <b>tay, chân, nền trống, ảnh mờ</b> hoặc vật ngoài phạm vi phân loại, hệ thống sẽ báo <b>Ngoài phạm vi</b> để không đoán nhầm loại rác."
+      }
+    ];
+
+    function replyFor(text) {
+      const q = text.toLowerCase();
+      for (const item of KB) {
+        if (item.keys.some(k => q.includes(k))) return item.reply;
+      }
+      return "Cậu thử hỏi về <b>rác điện tử</b>, <b>pin cũ</b>, <b>vỏ hộp sữa</b> hoặc bấm các nút gợi ý nhanh ở phía trên nhé!";
+    }
+
+    function addMsg(content, who) {
+      const area = document.getElementById("chat-area");
+      const div = document.createElement("div");
+      div.className = `msg ${who}`;
+
+      // Tin nhắn người dùng luôn hiển thị dưới dạng văn bản thuần,
+      // không để trình duyệt thực thi HTML/JavaScript do người dùng nhập.
+      if (who === "user") {
+        div.textContent = content;
+      } else {
+        // Chỉ dùng HTML cho câu trả lời cố định do chương trình tạo ra (KB).
+        div.innerHTML = content;
+      }
+
+      area.appendChild(div);
+      area.scrollTop = area.scrollHeight;
+    }
+
+    function sendMsg() {
+      const inp = document.getElementById("msg-input");
+      const txt = inp.value.trim();
+      if (!txt) return;
+      addMsg(txt, "user");
+      inp.value = "";
+      addMsg(replyFor(txt), "bot");
+    }
+
+    function quickAsk(txt) {
+      addMsg(txt, "user");
+      addMsg(replyFor(txt), "bot");
+    }
+
+    function askCurrentItem() {
+      if (!latestLabel) return;
+      quickAsk(`Cách xử lý ${latestLabel}?`);
+    }
+  </script>
+</body>
+</html>
